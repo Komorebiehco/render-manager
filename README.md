@@ -1,13 +1,28 @@
-## Render 服务管理系统
+## Render Manager | 多账号服务管理与自动保活
 
 [![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](https://opensource.org/licenses/MIT)
-[![Commit Activity](https://img.shields.io/github/commit-activity/m/ssfun/render-service-manager)](https://github.com/ssfun/render-service-manager/graphs/commit-activity)
+[![Commit Activity](https://img.shields.io/github/commit-activity/m/Komorebiehco/render-manager)](https://github.com/Komorebiehco/render-manager/graphs/commit-activity)
 
-一个现代化的 Render 服务管理面板，让你能够集中管理多个 Render 账户中的 WEB_SERVICE 服务。提供账户管理、服务监控、部署控制、环境变量管理、日志查看和实例管理等完整功能。
+基于 Cloudflare Workers 的 Render 多账号服务管理面板，集中管理 Render 账号与服务，提供服务控制、部署操作、环境变量管理、运行监控，以及可配置的主备错峰自动保活。
 
-![Render Service Manager Dashboard](./preview/01.png "Dashboard Preview")
+Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景。账号、服务、环境变量、部署状态、运行记录与保活情况集中显示在一个响应式管理界面中，可在桌面和手机上完成日常操作。
 
-![Render Service Manager Account](./preview/02.png "Account Preview")
+界面延续黑白中性色底、蓝/绿/黄/红状态色、黑色胶囊按钮与徽章，并保留按钮轻弹反馈。截图采用虚构演示账号及脱敏 API Key，仅用于展示布局，不代表生产账号数据。
+
+**管理后台：** [render.coujidan2.dpdns.org](https://render.coujidan2.dpdns.org)
+
+![Render Manager 桌面端服务监控面板](./preview/01.png "Dashboard Preview")
+
+<details>
+<summary>查看账号管理与移动端界面</summary>
+
+![Render Manager 账号管理页](./preview/02.png "Account Preview")
+
+![Render Manager 移动端服务监控面板](./preview/mobile-dashboard.png)
+
+![Render Manager 移动端账号管理页](./preview/mobile-accounts.png)
+
+</details>
 
 ## 💡 特性
 
@@ -15,6 +30,7 @@
 - 通过 Web 界面动态添加、编辑、删除 Render 账户
 - API Key 添加前自动验证有效性
 - 账户信息安全存储在 Cloudflare KV 中
+- 显示服务账号对应的邮箱地址
 - API Key 仅显示预览（前8位...后4位）
 
 ### 🛡️ 安全登录
@@ -75,19 +91,36 @@
 - 并发批处理（每批10个服务）
 - 指数退避重试机制
 - 智能利用缓存减少 API 调用
+- WebUI 支持配置全系统保活间隔、查看漏轮和手动触发
+- 可单独开关每项服务的自动保活，并手动重试单个服务
+- 生产主备 Worker 错峰运行，默认间隔 10 分钟、错开 2 分钟
+
+### 主备 Worker 源码
+
+仓库保留原有模块化入口，并提供当前生产环境使用的独立主备 Worker 构建源码：
+
+| 文件 | 用途 |
+| --- | --- |
+| `src/index.js` | 原有模块化 Render 管理应用入口。 |
+| `src/render-manager-keepalive-hardened-index.js` | 当前生产主 Worker，包含管理面板与主保活任务。 |
+| `src/render-manager-keepalive-backup.js` | 独立错峰备用 Worker。 |
+
+当前生产环境的调度间隔默认为 10 分钟，主备调度错开 2 分钟。生产 Worker 依赖现有 Cloudflare 绑定和服务端 Secret；源码不包含 API Token、Render API Key、登录密码或线上 KV 数据。`src/index.js` 与生产 Worker 是不同代码线，部署前请先确认目标 Worker、绑定、Secret 和 Cron，不要用模块化入口覆盖现有生产环境。
 
 ## 🚀 快速开始
 
 点击下方按钮快速部署：
 
-[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/ssfun/render-service-manager)
+[![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Komorebiehco/render-manager)
+
+以下快速部署步骤对应仓库原有的模块化入口 `src/index.js`，适合新建测试环境。当前生产环境使用上方列出的独立主备 Worker 源码和项目专用部署配置，请勿直接将此快速部署配置覆盖到现有生产 Worker。
 
 ### 方式 1: 通过 Wrangler CLI 部署（推荐）
 
 1. **克隆仓库**：
    ```bash
-   git clone https://github.com/ssfun/render-service-manager.git
-   cd render-service-manager
+   git clone https://github.com/Komorebiehco/render-manager.git
+   cd render-manager
    ```
 
 2. **安装 Wrangler CLI**：
@@ -116,7 +149,7 @@
    id = "你的KV_ID"  # 替换为上一步获取的 ID
 
    [triggers]
-   crons = ["*/5 * * * *"]  # 每5分钟执行一次保活任务
+   crons = ["*/10 * * * *"]  # 示例：每10分钟执行一次保活任务
 
    [vars]
    ADMIN_USERNAME = "admin"
@@ -179,6 +212,8 @@
 ```
 src/
 ├── index.js                 # 主入口和路由配置
+├── render-manager-keepalive-hardened-index.js # 生产主 Worker 独立构建源码
+├── render-manager-keepalive-backup.js         # 生产备用 Worker 源码
 ├── config/
 │   └── constants.js         # 常量配置
 ├── handlers/
@@ -205,6 +240,11 @@ src/
     ├── login.js             # 登录页面
     ├── sharedScript.js      # 共享前端脚本
     └── styles.js            # 样式定义
+preview/
+├── 01.png                   # 桌面服务监控
+├── 02.png                   # 桌面账号管理
+├── mobile-dashboard.png     # 移动端服务监控
+└── mobile-accounts.png      # 移动端账号管理
 ```
 
 ## 🔑 环境变量
