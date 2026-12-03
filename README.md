@@ -9,8 +9,6 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 
 界面延续黑白中性色底、蓝/绿/黄/红状态色、黑色胶囊按钮与徽章，并保留按钮轻弹反馈。截图采用虚构演示账号及脱敏 API Key，仅用于展示布局，不代表生产账号数据。
 
-**管理后台：** [render.coujidan2.dpdns.org](https://render.coujidan2.dpdns.org)
-
 ![Render Manager 桌面端服务监控面板](./preview/01.png "Dashboard Preview")
 
 <details>
