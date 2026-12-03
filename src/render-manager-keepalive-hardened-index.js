@@ -3604,6 +3604,16 @@ body { background: #fafafa; }
 .service-info-grid { margin-top: 0; }
 .action-btn.deploy-btn, .action-btn.primary { background: #18181b; border-color: #18181b; }
 .action-btn:not(.danger):not(.primary):not(.deploy-btn), .account-card .action-btn.secondary { background: #fafafa; color: #52525b; border-color: #e4e4e7; }
+.action-btn:not(.danger):not(.primary):not(.deploy-btn):enabled:focus-visible,
+.account-card .action-btn.secondary:enabled:focus-visible { background: #f4f4f5; color: #18181b; border-color: #a1a1aa; }
+@media (hover: hover) and (pointer: fine) {
+  .action-btn:not(.danger):not(.primary):not(.deploy-btn):enabled:hover,
+  .account-card .action-btn.secondary:enabled:hover { background: #f4f4f5; color: #18181b; border-color: #a1a1aa; }
+  .action-btn:enabled:hover { transform: translateY(-2px); box-shadow: 0 3px 7px #18181b18; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .action-btn:enabled:hover { transform: none; }
+}
 .account-badge { color: #52525b; background: #f4f4f5; }
 .service-name { min-width: 0; max-width: 100%; overflow-wrap: anywhere; white-space: normal; }
 .service-badges { max-width: 100%; }
@@ -3656,8 +3666,25 @@ modernStyles += `
 .keepalive-workspace { margin-top: 20px; }
 .keepalive-schedule-form { grid-template-columns: minmax(210px, 1fr) minmax(170px, 240px) auto; }
 .keepalive-details { column-gap: 40px; }
-.service-section-title { margin: 0 0 18px; }
-#services-container, #accountsList { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+.service-list-header { display: flex; align-items: center; justify-content: space-between; flex-wrap: wrap; gap: 10px; margin-bottom: 16px; }
+.service-list-header .service-section-title { margin: 0; }
+.service-layout-control { display: inline-flex; align-items: center; gap: 8px; color: var(--text-secondary); font-size: 12px; }
+.service-layout-select { width: 96px; min-height: 34px; padding: 6px 10px; border: 1px solid var(--border-light); border-radius: 6px; background: white; color: var(--text-primary); font-size: 12px; cursor: pointer; }
+#accountsList { grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 20px; }
+#services-container { --service-columns: 3; --service-column-limit: 4; grid-template-columns: repeat(min(var(--service-columns), var(--service-column-limit)), minmax(0, 1fr)); gap: 16px; }
+#services-container[data-columns="2"] { --service-columns: 2; }
+#services-container[data-columns="3"] { --service-columns: 3; }
+#services-container[data-columns="4"] { --service-columns: 4; }
+#services-container .service-info-grid { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+#services-container .info-item { min-width: 0; }
+#services-container .action-btn { padding: 8px 6px; gap: 4px; white-space: nowrap; }
+#services-container .action-btn svg { width: 14px; height: 14px; }
+@media (min-width: 1440px) {
+  #services-container:not([data-columns]), #services-container[data-columns="auto"] { --service-columns: 4; }
+}
+@media (max-width: 1279px) {
+  #services-container { --service-column-limit: 3; }
+}
 .service-card { min-width: 0; }
 .account-card .service-card-header { padding: 18px 20px 14px; }
 .account-card .service-card-body { padding: 16px 20px 20px; }
@@ -3675,6 +3702,7 @@ modernStyles += `
   .stats-content { gap: 24px; }
   .keepalive-schedule-form { grid-template-columns: minmax(180px, 1fr) minmax(150px, 220px) auto; }
   #services-container, #accountsList { gap: 16px; }
+  #services-container { --service-column-limit: 2; }
 }
 @media (max-width: 760px) {
   .header-container, .container { padding-left: 16px; padding-right: 16px; }
@@ -5963,6 +5991,29 @@ function applyFilters() {
   });
 }
 
+function initServiceLayout() {
+  const select = document.getElementById('serviceColumns');
+  const grid = document.getElementById('services-container');
+  if (!select || !grid) return;
+  const storageKey = 'render-manager:service-columns';
+  const validValues = ['auto', '2', '3', '4'];
+  const apply = (value) => {
+    const columns = validValues.includes(value) ? value : 'auto';
+    select.value = columns;
+    grid.dataset.columns = columns;
+  };
+  let saved = 'auto';
+  try { saved = localStorage.getItem(storageKey); } catch { /* Storage may be blocked. */ }
+  apply(saved);
+  select.addEventListener('change', () => {
+    apply(select.value);
+    try { localStorage.setItem(storageKey, select.value); } catch { /* Keep the in-page choice. */ }
+  });
+  window.addEventListener('storage', (event) => {
+    if (event.key === storageKey || event.key === null) apply(event.newValue);
+  });
+}
+
 // \u90E8\u7F72\u670D\u52A1
 async function deployService(accountId, serviceId, serviceName) {
   if (!confirm(\`\u786E\u5B9A\u8981\u90E8\u7F72 \${serviceName}?\`)) {
@@ -7365,6 +7416,7 @@ document.addEventListener('click', function(event) {
 // \u521D\u59CB\u5316\u9875\u9762
 document.addEventListener('DOMContentLoaded', () => {
   initEventDelegation();
+  initServiceLayout();
   fetchServices();
   fetchKeepaliveStatus();
 
@@ -7498,7 +7550,18 @@ function renderDashboard() {
         <p>\u52A0\u8F7D\u670D\u52A1\u4E2D...</p>
       </div>
 
-      <h2 class="service-section-title">服务列表</h2>
+      <div class="service-list-header">
+        <h2 class="service-section-title">服务列表</h2>
+        <label class="service-layout-control" for="serviceColumns">
+          显示列数
+          <select id="serviceColumns" class="service-layout-select" aria-controls="services-container" title="服务列表列数，窄屏自动适配">
+            <option value="auto">自动</option>
+            <option value="2">2 列</option>
+            <option value="3">3 列</option>
+            <option value="4">4 列</option>
+          </select>
+        </label>
+      </div>
       <div id="services-container" class="services-grid" style="display: none;">
         <!-- \u670D\u52A1\u5C06\u5728\u8FD9\u91CC\u52A8\u6001\u52A0\u8F7D -->
       </div>

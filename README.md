@@ -22,6 +22,8 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 
 ![Render Manager 移动端账号管理页](./preview/mobile-accounts.png)
 
+![服务列表四列布局与列数选择](./preview/service-columns.png)
+
 </details>
 
 ## 💡 特性
@@ -82,6 +84,8 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 
 ### 🎨 现代化 UI
 - 响应式设计，支持移动端
+- 生产面板服务列表可选自动、2、3、4 列，记住当前浏览器偏好；窄屏自动降列
+- 暂停、恢复、重启等操作具有悬停抬升、边框反馈和按压回弹，支持减少动态效果
 - 漂亮的卡片式布局
 - 流畅的交互动画
 - 一致的设计风格
@@ -106,6 +110,8 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 | `src/render-manager-keepalive-backup.js` | 独立错峰备用 Worker。 |
 
 当前生产环境的调度间隔默认为 10 分钟，主备调度错开 2 分钟。生产 Worker 依赖现有 Cloudflare 绑定和服务端 Secret；源码不包含 API Token、Render API Key、登录密码或线上 KV 数据。`src/index.js` 与生产 Worker 是不同代码线，部署前请先确认目标 Worker、绑定、Secret 和 Cron，不要用模块化入口覆盖现有生产环境。
+
+2026-12-03 更新：在“服务列表”标题右侧选择“显示列数”。自动模式在普通桌面使用三列、宽屏使用四列；小屏最多两列，手机单列。列数设置只保存在浏览器，不修改保活周期或账号配置。
 
 ## 🚀 快速开始
 
