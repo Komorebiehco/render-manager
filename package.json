@@ -2,11 +2,12 @@
   "name": "render-manager",
   "version": "2.0.0",
   "description": "Multi-account Render service management system built on Cloudflare Workers",
-  "main": "src/index.js",
+  "main": "src/render-manager-keepalive-hardened-index.js",
   "type": "module",
   "scripts": {
     "dev": "wrangler dev",
-    "deploy": "wrangler deploy"
+    "deploy": "node scripts/deploy-production.mjs",
+    "test:deploy": "node tests/verify-production-deploy.mjs"
   },
   "keywords": [
     "render",

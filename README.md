@@ -101,15 +101,19 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 
 ### 主备 Worker 源码
 
-仓库保留原有模块化入口，并提供当前生产环境使用的独立主备 Worker 构建源码：
+默认入口已统一为当前生产主 Worker，原模块化代码保留作参考：
 
 | 文件 | 用途 |
 | --- | --- |
-| `src/index.js` | 原有模块化 Render 管理应用入口。 |
+| `src/index.js` | 历史模块化实现，仅供参考，不是生产发布入口。 |
 | `src/render-manager-keepalive-hardened-index.js` | 当前生产主 Worker，包含管理面板与主保活任务。 |
 | `src/render-manager-keepalive-backup.js` | 独立错峰备用 Worker。 |
 
-当前生产环境的调度间隔默认为 10 分钟，主备调度错开 2 分钟。生产 Worker 依赖现有 Cloudflare 绑定和服务端 Secret；源码不包含 API Token、Render API Key、登录密码或线上 KV 数据。`src/index.js` 与生产 Worker 是不同代码线，部署前请先确认目标 Worker、绑定、Secret 和 Cron，不要用模块化入口覆盖现有生产环境。
+当前生产环境的调度间隔默认为 10 分钟，主备调度错开 2 分钟。生产 Worker 依赖现有 Cloudflare 绑定和服务端 Secret；源码不包含 API Token、Render API Key、登录密码或线上 KV 数据。
+
+生产发布使用 `npm run deploy`。该命令上传新版单文件源码，先备份线上版本，使用 ETag 防止覆盖并发更新，保留现有绑定、Secret 和 WebUI 保存的 Cron，随后回读验证。缺少共享 KV、登录绑定或调度时会停止发布。Cloudflare Workers Builds 的 main 分支使用同一命令；禁止直接运行 `wrangler deploy` 覆盖生产。
+
+认证使用构建环境中的 `CLOUDFLARE_API_TOKEN`（或本地 `CF_API_TOKEN`），不把密钥放进仓库。`wrangler.toml` 的默认入口与 KV 绑定也已修正，并通过 `keep_vars` 保留控制台变量。原配置中的管理员变量已移除，登录配置由 Cloudflare 控制台管理。
 
 2026-12-03 更新：在“服务列表”标题右侧选择“显示列数”。自动模式在普通桌面使用三列、宽屏使用四列；小屏最多两列，手机单列。列数设置只保存在浏览器，不修改保活周期或账号配置。
 
@@ -119,7 +123,7 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 
 [![Deploy to Cloudflare Workers](https://deploy.workers.cloudflare.com/button)](https://deploy.workers.cloudflare.com/?url=https://github.com/Komorebiehco/render-manager)
 
-以下快速部署步骤对应仓库原有的模块化入口 `src/index.js`，适合新建测试环境。当前生产环境使用上方列出的独立主备 Worker 源码和项目专用部署配置，请勿直接将此快速部署配置覆盖到现有生产 Worker。
+以下步骤仅用于独立的新实例：先更改 Worker 名称和 KV ID，并设置自己的登录 Secret。已有生产实例只使用上方的 `npm run deploy`，不要将以下示例覆盖到现有 Worker。
 
 ### 方式 1: 通过 Wrangler CLI 部署（推荐）
 
@@ -144,7 +148,7 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
    编辑 `wrangler.toml` 文件：
    ```toml
    name = "render-service-manager"
-   main = "src/index.js"
+   main = "src/render-manager-keepalive-hardened-index.js"
    compatibility_date = "2025-10-01"
 
    [observability]
