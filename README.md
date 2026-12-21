@@ -32,6 +32,7 @@ Render Manager 面向需要维护多个 Render 账户和 Web Service 的场景�
 - 账户信息安全存储在 Cloudflare KV 中
 - 显示服务账号对应的邮箱地址
 - API Key 仅显示预览（前8位...后4位）
+- 管理员可确认后临时查看完整 API Key，30 秒后自动隐藏
 
 ### 🛡️ 安全登录
 - 提供密码保护的登录页面

@@ -781,6 +781,27 @@ button:active {
   font-size: 12px;
 }
 
+.api-key-field {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  min-width: 0;
+}
+
+.api-key-field .api-key-preview {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow-wrap: anywhere;
+  word-break: break-all;
+}
+
+.api-key-toggle {
+  flex: 0 0 auto;
+  min-height: 30px;
+  padding: 5px 10px;
+  white-space: nowrap;
+}
+
 .action-btn.danger {
   background: var(--accent-danger);
   color: white;
@@ -5054,6 +5075,36 @@ async function handleGetAccounts(request, env) {
   }
 }
 __name(handleGetAccounts, "handleGetAccounts");
+async function handleRevealAccountApiKey(request, match, env) {
+  try {
+    const accountId = match[1];
+    const { data, error: parseError } = await safeParseJson(request);
+    if (parseError) {
+      return jsonResponse({ error: parseError }, HTTP_STATUS.BAD_REQUEST);
+    }
+    if (data?.confirm !== true || Object.keys(data || {}).some((key) => key !== "confirm")) {
+      return jsonResponse({ error: "请确认查看 API Key" }, HTTP_STATUS.BAD_REQUEST);
+    }
+    const accounts = await getAccounts(env);
+    const account = accounts.find((item) => item.id === accountId);
+    if (!account) {
+      return jsonResponse({ error: "账户不存在" }, HTTP_STATUS.NOT_FOUND);
+    }
+    if (typeof account.apiKey !== "string" || !account.apiKey.trim()) {
+      return jsonResponse({ error: "该账户没有可用的 API Key" }, HTTP_STATUS.NOT_FOUND);
+    }
+    return jsonResponse({
+      id: account.id,
+      apiKey: account.apiKey,
+      expiresInSeconds: 30,
+      revealedAt: (/* @__PURE__ */ new Date()).toISOString()
+    });
+  } catch (error) {
+    console.error("获取账户 API Key 失败:", error);
+    return jsonResponse({ error: "获取 API Key 失败" }, HTTP_STATUS.INTERNAL_SERVER_ERROR);
+  }
+}
+__name(handleRevealAccountApiKey, "handleRevealAccountApiKey");
 async function handleAddAccount(request, env) {
   try {
     const { data, error: parseError } = await safeParseJson(request);
@@ -7774,6 +7825,9 @@ init_sharedScript();
 var accountsScript = `
 let accounts = [];
 let editingAccountId = null;
+const revealedApiKeys = new Map();
+const revealTimers = new Map();
+const revealBusyAccounts = new Set();
 
 
 // \u683C\u5F0F\u5316\u65E5\u671F
@@ -7804,6 +7858,9 @@ async function fetchAccounts() {
     }
 
     accounts = await response.json();
+    revealedApiKeys.clear();
+    revealTimers.forEach(timer => clearTimeout(timer));
+    revealTimers.clear();
     renderAccounts();
   } catch (error) {
     console.error('\u83B7\u53D6\u8D26\u6237\u5931\u8D25:', error);
@@ -7811,6 +7868,49 @@ async function fetchAccounts() {
   } finally {
     loading.style.display = 'none';
     container.style.display = 'block';
+  }
+}
+
+function hideApiKey(accountId) {
+  revealedApiKeys.delete(accountId);
+  const timer = revealTimers.get(accountId);
+  if (timer) clearTimeout(timer);
+  revealTimers.delete(accountId);
+}
+
+async function toggleApiKey(accountId) {
+  const account = accounts.find(item => item.id === accountId);
+  if (!account || revealBusyAccounts.has(accountId)) return;
+  if (revealedApiKeys.has(accountId)) {
+    hideApiKey(accountId);
+    renderAccounts();
+    return;
+  }
+  if (!confirm('完整 API Key 将显示 30 秒，请确认当前环境适合查看。')) return;
+  revealBusyAccounts.add(accountId);
+  renderAccounts();
+  try {
+    const response = await csrfFetch('/api/accounts/' + encodeURIComponent(accountId) + '/api-key/reveal', {
+      method: 'POST',
+      headers: createHeaders(),
+      body: JSON.stringify({ confirm: true })
+    });
+    const result = await response.json();
+    if (!response.ok || !result.apiKey) {
+      throw new Error(result.error || '获取 API Key 失败');
+    }
+    revealedApiKeys.set(accountId, result.apiKey);
+    const timer = setTimeout(function() {
+      hideApiKey(accountId);
+      renderAccounts();
+    }, Math.max(1, Number(result.expiresInSeconds) || 30) * 1000);
+    revealTimers.set(accountId, timer);
+    showNotification('API Key 已显示 30 秒', 'success');
+  } catch (error) {
+    showNotification(error.message || '获取 API Key 失败', 'error');
+  } finally {
+    revealBusyAccounts.delete(accountId);
+    renderAccounts();
   }
 }
 
@@ -7885,7 +7985,12 @@ function renderAccounts() {
           </div>
           <div class="account-info-item">
             <span class="account-info-label">API Key</span>
-            <span class="account-info-value api-key-preview">\${escapeHtml(account.apiKeyPreview)}</span>
+            <div class="api-key-field">
+              <span class="account-info-value api-key-preview">\${escapeHtml(revealedApiKeys.get(account.id) || account.apiKeyPreview)}</span>
+              <button class="action-btn secondary api-key-toggle" type="button" data-action="toggle-api-key" data-account-id="\${escapeHtml(account.id)}" aria-pressed="\${revealedApiKeys.has(account.id)}" \${revealBusyAccounts.has(account.id) ? 'disabled' : ''}>
+                \${revealBusyAccounts.has(account.id) ? '\u8BFB\u53D6\u4E2D…' : revealedApiKeys.has(account.id) ? '\u9690\u85CF' : '\u67E5\u770B'}
+              </button>
+            </div>
           </div>
           <div class="account-info-item full-width">
             <span class="account-info-label">\u6240\u6709\u8005</span>
@@ -8134,6 +8239,12 @@ function initEventDelegation() {
         const accountName = actionElement.dataset.accountName;
         if (!accountId || !accountName) return;
         deleteAccount(accountId, accountName);
+        break;
+      }
+      case 'toggle-api-key': {
+        const accountId = actionElement.dataset.accountId;
+        if (!accountId) return;
+        toggleApiKey(accountId);
         break;
       }
       case 'close-account-modal':
@@ -9292,6 +9403,7 @@ var routes = [
 ];
 var dynamicRoutes = [
   // 账户管理路由
+  { pattern: /^\/api\/accounts\/([^\/]+)\/api-key\/reveal$/, method: "POST", handler: handleRevealAccountApiKey, auth: true },
   { pattern: /^\/api\/accounts\/([^\/]+)$/, method: "PUT", handler: handleUpdateAccount, auth: true },
   { pattern: /^\/api\/accounts\/([^\/]+)$/, method: "DELETE", handler: handleDeleteAccount, auth: true },
   // 事件和环境变量路由
