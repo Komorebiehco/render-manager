@@ -88,9 +88,16 @@ const env = {
   const html = await renderAccountsPage().text();
   assert.match(html, /data-action="toggle-api-key"/);
   assert.match(html, /api-key\/reveal/);
+  assert.match(html, /id="accountSearch"/);
+  assert.match(html, /data-action="clear-account-search"/);
+  assert.match(html, /accountSearchSummary/);
+  assert.match(html, /id="apiKeyRevealConfirmModal" class="modal"/);
+  assert.match(html, /data-action="confirm-api-key-reveal"/);
+  assert.match(source, /\[account\.name, account\.email, account\.ownerName, account\.id\]/);
+  assert.doesNotMatch(html, /confirm\(['"]完整 API Key/);
   const scripts = [...html.matchAll(/<script[^>]*>([\s\S]*?)<\/script>/g)].map(match => match[1]);
   scripts.forEach(script => new vm.Script(script));
-  console.log('API Key reveal verification passed: masked list, confirmation, authenticated route contract, no-store response, auto-hide UI, and script syntax');
+  console.log('Account UI verification passed: identity-field search, clear/no-match controls, centered confirmation dialog markup, masked key contract, and script syntax');
 })().catch(error => {
   console.error(error.stack || error);
   process.exitCode = 1;

@@ -7828,6 +7828,8 @@ let editingAccountId = null;
 const revealedApiKeys = new Map();
 const revealTimers = new Map();
 const revealBusyAccounts = new Set();
+let pendingApiKeyRevealAccountId = null;
+let apiKeyRevealReturnFocus = null;
 
 
 // \u683C\u5F0F\u5316\u65E5\u671F
@@ -7871,6 +7873,33 @@ async function fetchAccounts() {
   }
 }
 
+function openApiKeyRevealConfirm(accountId) {
+  const account = accounts.find(item => item.id === accountId);
+  const modal = document.getElementById('apiKeyRevealConfirmModal');
+  if (!account || !modal || pendingApiKeyRevealAccountId !== null) return;
+
+  pendingApiKeyRevealAccountId = accountId;
+  apiKeyRevealReturnFocus = document.activeElement;
+  const accountLabel = document.getElementById('apiKeyConfirmAccount');
+  if (accountLabel) {
+    accountLabel.textContent = account.email ? account.name + ' · ' + account.email : account.name;
+  }
+  modal.setAttribute('aria-hidden', 'false');
+  modal.classList.add('show');
+  document.getElementById('cancelApiKeyReveal')?.focus();
+}
+
+function closeApiKeyRevealConfirm() {
+  const modal = document.getElementById('apiKeyRevealConfirmModal');
+  modal?.classList.remove('show');
+  modal?.setAttribute('aria-hidden', 'true');
+  pendingApiKeyRevealAccountId = null;
+
+  const returnFocus = apiKeyRevealReturnFocus;
+  apiKeyRevealReturnFocus = null;
+  if (returnFocus?.isConnected) returnFocus.focus();
+}
+
 function hideApiKey(accountId) {
   revealedApiKeys.delete(accountId);
   const timer = revealTimers.get(accountId);
@@ -7878,7 +7907,7 @@ function hideApiKey(accountId) {
   revealTimers.delete(accountId);
 }
 
-async function toggleApiKey(accountId) {
+async function toggleApiKey(accountId, confirmed = false) {
   const account = accounts.find(item => item.id === accountId);
   if (!account || revealBusyAccounts.has(accountId)) return;
   if (revealedApiKeys.has(accountId)) {
@@ -7886,7 +7915,10 @@ async function toggleApiKey(accountId) {
     renderAccounts();
     return;
   }
-  if (!confirm('完整 API Key 将显示 30 秒，请确认当前环境适合查看。')) return;
+  if (!confirmed) {
+    openApiKeyRevealConfirm(accountId);
+    return;
+  }
   revealBusyAccounts.add(accountId);
   renderAccounts();
   try {
@@ -7914,12 +7946,33 @@ async function toggleApiKey(accountId) {
   }
 }
 
+function confirmApiKeyReveal() {
+  const accountId = pendingApiKeyRevealAccountId;
+  if (accountId === null) return;
+  closeApiKeyRevealConfirm();
+  toggleApiKey(accountId, true);
+}
+
 // \u6E32\u67D3\u8D26\u6237\u5217\u8868
 function renderAccounts() {
   const container = document.getElementById('accountsList');
   const totalAccounts = document.getElementById('totalAccounts');
+  const searchInput = document.getElementById('accountSearch');
+  const clearSearchButton = document.getElementById('clearAccountSearch');
+  const searchSummary = document.getElementById('accountSearchSummary');
+  const searchTerm = String(searchInput?.value || '').trim().toLocaleLowerCase();
+  const matchingAccounts = searchTerm ? accounts.filter(account => {
+    const searchableFields = [account.name, account.email, account.ownerName, account.id];
+    return searchableFields.some(value => String(value || '').toLocaleLowerCase().includes(searchTerm));
+  }) : accounts;
 
   totalAccounts.textContent = accounts.length;
+  if (clearSearchButton) clearSearchButton.hidden = !searchTerm;
+  if (searchSummary) {
+    searchSummary.textContent = searchTerm
+      ? matchingAccounts.length + ' / ' + accounts.length + ' 个账号'
+      : '共 ' + accounts.length + ' 个账号';
+  }
 
   if (accounts.length === 0) {
     container.innerHTML = \`
@@ -7940,7 +7993,12 @@ function renderAccounts() {
     return;
   }
 
-  container.innerHTML = accounts.map(account => \`
+  if (matchingAccounts.length === 0) {
+    container.innerHTML = '<div class="empty-state account-search-empty"><svg class="empty-state-icon" viewBox="0 0 24 24" fill="none" stroke="#94a3b8" stroke-width="1.5" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/></svg><h3>没有找到匹配的账号</h3><p>试试账号名称、邮箱、所有者或账号 ID</p></div>';
+    return;
+  }
+
+  container.innerHTML = matchingAccounts.map(account => \`
     <div class="service-card account-card">
       <div class="service-card-header">
         <div class="service-header-top">
@@ -8201,6 +8259,11 @@ async function deleteAccount(accountId, accountName) {
 
 // \u5904\u7406\u6A21\u6001\u6846\u5916\u7684\u70B9\u51FB
 document.addEventListener('click', function(event) {
+  const revealModal = document.getElementById('apiKeyRevealConfirmModal');
+  if (event.target === revealModal) {
+    closeApiKeyRevealConfirm();
+    return;
+  }
   const modal = document.getElementById('accountModal');
   if (event.target === modal) {
     closeAccountModal();
@@ -8210,6 +8273,11 @@ document.addEventListener('click', function(event) {
 // \u5904\u7406 Escape \u952E
 document.addEventListener('keydown', function(event) {
   if (event.key === 'Escape') {
+    const revealModal = document.getElementById('apiKeyRevealConfirmModal');
+    if (revealModal?.classList.contains('show')) {
+      closeApiKeyRevealConfirm();
+      return;
+    }
     const modal = document.getElementById('accountModal');
     if (modal.classList.contains('show')) {
       closeAccountModal();
@@ -8247,6 +8315,20 @@ function initEventDelegation() {
         toggleApiKey(accountId);
         break;
       }
+      case 'clear-account-search': {
+        const searchInput = document.getElementById('accountSearch');
+        if (!searchInput) return;
+        searchInput.value = '';
+        searchInput.focus();
+        renderAccounts();
+        break;
+      }
+      case 'confirm-api-key-reveal':
+        confirmApiKeyReveal();
+        break;
+      case 'close-api-key-reveal-confirm':
+        closeApiKeyRevealConfirm();
+        break;
       case 'close-account-modal':
         closeAccountModal();
         break;
@@ -8262,6 +8344,9 @@ function initEventDelegation() {
   accountForm?.addEventListener('submit', function(event) {
     saveAccount(event);
   });
+
+  const accountSearch = document.getElementById('accountSearch');
+  accountSearch?.addEventListener('input', renderAccounts);
 }
 
 // \u521D\u59CB\u5316\u9875\u9762
@@ -8269,6 +8354,35 @@ document.addEventListener('DOMContentLoaded', function() {
   initEventDelegation();
   fetchAccounts();
 });
+`;
+const accountPageStyles = `
+.account-search-toolbar { display: flex; align-items: center; justify-content: space-between; gap: 16px; margin: 10px 0 18px; }
+.account-search-field { position: relative; display: block; width: min(100%, 420px); min-width: 0; }
+.account-search-icon { position: absolute; left: 13px; top: 50%; transform: translateY(-50%); color: var(--text-muted); pointer-events: none; }
+.account-search-input { width: 100%; height: 42px; padding: 0 42px 0 40px; border: 1px solid var(--border-medium); border-radius: var(--radius-sm); background: var(--bg-surface); color: var(--text-primary); font-size: 14px; transition: border-color 0.2s ease, box-shadow 0.2s ease; }
+.account-search-input:focus { outline: none; border-color: var(--accent-dark); box-shadow: 0 0 0 3px rgba(45, 45, 45, 0.08); }
+.account-search-clear { position: absolute; right: 5px; top: 50%; display: grid; width: 30px; height: 30px; place-items: center; transform: translateY(-50%); border: 0; border-radius: 6px; background: transparent; color: var(--text-muted); cursor: pointer; transition: background-color 0.18s ease, transform 0.18s ease; }
+.account-search-clear:hover { background: var(--bg-muted); transform: translateY(-50%) scale(1.06); }
+.account-search-clear:active { transform: translateY(-50%) scale(0.94); }
+.account-search-clear[hidden] { display: none; }
+.account-search-summary { margin: 0; color: var(--text-muted); font-size: 12px; white-space: nowrap; }
+.account-search-empty { grid-column: 1 / -1; min-height: 220px; }
+.api-key-confirm-content { width: min(460px, calc(100% - 32px)); max-width: 460px; max-height: calc(100vh - 32px); }
+.api-key-confirm-body { padding: 20px; }
+.api-key-confirm-message { display: flex; align-items: flex-start; gap: 13px; margin-bottom: 18px; }
+.api-key-confirm-icon { flex: 0 0 38px; display: grid; width: 38px; height: 38px; place-items: center; border-radius: 8px; background: #edf4f2; color: #15715c; }
+.api-key-confirm-copy { min-width: 0; }
+.api-key-confirm-account { margin: 1px 0 6px; color: var(--text-primary); font-size: 14px; font-weight: 600; overflow-wrap: anywhere; }
+.api-key-confirm-note { margin: 0; color: var(--text-secondary); font-size: 13px; line-height: 1.55; }
+.api-key-confirm-actions { display: flex; justify-content: flex-end; gap: 8px; }
+@media (max-width: 760px) {
+  .account-search-toolbar { align-items: stretch; flex-direction: column; gap: 8px; }
+  .account-search-field { width: 100%; }
+  .api-key-confirm-actions > .action-btn { flex: 1 1 0; }
+}
+@media (prefers-reduced-motion: reduce) {
+  .account-search-input, .account-search-clear { transition: none; }
+}
 `;
 function renderAccountsPage() {
   const html = `
@@ -8278,7 +8392,7 @@ function renderAccountsPage() {
   <meta charset="UTF-8">
   <meta name="viewport" content="width=device-width, initial-scale=1.0">
   <title>\u8D26\u6237\u7BA1\u7406 - Render Service Manager</title>
-  <style nonce="__CSP_NONCE__">${dashboardStyles}${modernStyles}</style>
+  <style nonce="__CSP_NONCE__">${dashboardStyles}${modernStyles}${accountPageStyles}</style>
 </head>
 <body>
   <header class="header">
@@ -8343,6 +8457,20 @@ function renderAccountsPage() {
       </div>
 
       <h2 class="service-section-title">已接入账号</h2>
+      <div class="account-search-toolbar" role="search">
+        <label class="account-search-field">
+          <svg class="account-search-icon" width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+            <circle cx="10.5" cy="10.5" r="6.5"/><path d="m16 16 5 5"/>
+          </svg>
+          <input type="search" id="accountSearch" class="account-search-input" placeholder="搜索名称、邮箱、所有者或账号 ID" aria-label="搜索账号名称、邮箱、所有者或账号 ID" aria-controls="accountsList" autocomplete="off">
+          <button class="account-search-clear" id="clearAccountSearch" type="button" data-action="clear-account-search" aria-label="清空账号搜索" title="清空搜索" hidden>
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m18 6-12 12M6 6l12 12"/>
+            </svg>
+          </button>
+        </label>
+        <p class="account-search-summary" id="accountSearchSummary" aria-live="polite">共 0 个账号</p>
+      </div>
       <div id="accounts-container" style="display: none;">
         <div class="services-grid" id="accountsList">
           <!-- \u8D26\u6237\u5C06\u5728\u8FD9\u91CC\u52A8\u6001\u52A0\u8F7D -->
@@ -8388,6 +8516,38 @@ function renderAccountsPage() {
             <button type="submit" id="submitBtn" class="action-btn primary">\u4FDD\u5B58\u8D26\u6237</button>
           </div>
         </form>
+      </div>
+    </div>
+  </div>
+
+  <div id="apiKeyRevealConfirmModal" class="modal" aria-hidden="true">
+    <div class="modal-content api-key-confirm-content" role="dialog" aria-modal="true" aria-labelledby="apiKeyConfirmTitle" aria-describedby="apiKeyConfirmDescription">
+      <div class="modal-header">
+        <div class="modal-title-section">
+          <h2 class="modal-title" id="apiKeyConfirmTitle">确认查看 API Key</h2>
+          <button class="modal-close" type="button" data-action="close-api-key-reveal-confirm" aria-label="关闭确认弹窗" title="关闭">
+            <svg width="16" height="16" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true">
+              <path d="m18 6-12 12M6 6l12 12"/>
+            </svg>
+          </button>
+        </div>
+      </div>
+      <div class="modal-body api-key-confirm-body">
+        <div class="api-key-confirm-message">
+          <span class="api-key-confirm-icon" aria-hidden="true">
+            <svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2">
+              <rect x="3" y="11" width="18" height="11" rx="2"/><path d="M7 11V7a5 5 0 0 1 10 0v4M12 16v2"/>
+            </svg>
+          </span>
+          <div class="api-key-confirm-copy">
+            <p class="api-key-confirm-account" id="apiKeyConfirmAccount"></p>
+            <p class="api-key-confirm-note" id="apiKeyConfirmDescription">完整 API Key 将在账号卡片中临时显示 30 秒。请确认当前屏幕适合查看。</p>
+          </div>
+        </div>
+        <div class="api-key-confirm-actions">
+          <button class="action-btn secondary" id="cancelApiKeyReveal" type="button" data-action="close-api-key-reveal-confirm">取消</button>
+          <button class="action-btn primary" type="button" data-action="confirm-api-key-reveal">确认查看</button>
+        </div>
       </div>
     </div>
   </div>
